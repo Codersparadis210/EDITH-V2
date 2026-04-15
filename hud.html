@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>E.D.I.T.H. — Even Dead I'm The Hero</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* ── CSS Variables ─────────────────────────────────────────────────── */
+    :root {
+      --bg:          #030507;
+      --glass-bg:    rgba(8, 20, 30, 0.55);
+      --glass-bg2:   rgba(0, 255, 140, 0.04);
+      --glass-bdr:   rgba(0, 255, 140, 0.12);
+      --glass-bdr2:  rgba(0, 200, 255, 0.10);
+      --accent-g:    #00ff8c;
+      --accent-b:    #00d4ff;
+      --accent-r:    #ff3366;
+      --accent-y:    #ffd700;
+      --txt:         #c8f0e0;
+      --txt-dim:     #4a7a60;
+      --txt-bright:  #ffffff;
+      --font-mono:   'Share Tech Mono', monospace;
+      --font-ui:     'Rajdhani', sans-serif;
+      --font-hud:    'Orbitron', sans-serif;
+      --blur:        blur(18px) saturate(160%);
+      --shadow-g:    0 0 30px rgba(0,255,140,0.08), 0 0 60px rgba(0,255,140,0.03);
+      --shadow-b:    0 0 30px rgba(0,212,255,0.08);
+    }
+
+    /* ── Reset & Base ──────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--txt);
+      font-family: var(--font-mono);
+      cursor: crosshair;
+    }
+
+    /* ── Canvas background (matrix rain) ──────────────────────────────── */
+    #matrix-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      opacity: 0.18;
+    }
+
+    /* ── Scanlines overlay ─────────────────────────────────────────────── */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.07) 2px,
+        rgba(0,0,0,0.07) 4px
+      );
+    }
+
+    /* ── Vignette ──────────────────────────────────────────────────────── */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center,
+        transparent 55%,
+        rgba(0,0,0,0.7) 100%
+      );
+    }
+
+    /* ── Grid layout ───────────────────────────────────────────────────── */
+    #app {
+      position: relative;
+      z-index: 10;
+      display: grid;
+      width: 100vw;
+      height: 100vh;
+      grid-template-columns: 260px 1fr 220px;
+      grid-template-rows: 64px 1fr 52px;
+      gap: 8px;
+      padding: 10px;
+    }
+
+    /* ── Glass panel mixin ─────────────────────────────────────────────── */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: var(--blur);
+      -webkit-backdrop-filter: var(--blur);
+      border: 1px solid var(--glass-bdr);
+      border-radius: 6px;
+      box-shadow: var(--shadow-g), inset 0 1px 0 rgba(255,255,255,0.04);
+      overflow: hidden;
+    }
+
+    .glass-b {
+      border-color: var(--glass-bdr2);
+      box-shadow: var(--shadow-b), inset 0 1px 0 rgba(0,212,255,0.05);
+    }
+
+    /* ── Header ────────────────────────────────────────────────────────── */
+    #header {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      border-top: 2px solid var(--accent-g);
+      position: relative;
+    }
+
+    #header::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent-g), var(--accent-b), transparent);
+      animation: headerScan 4s linear infinite;
+    }
+
+    @keyframes headerScan {
+      0% { opacity: 0.4; }
+      50% { opacity: 1; }
+      100% { opacity: 0.4; }
+    }
+
+    .header-logo {
+      font-family: var(--font-hud);
+      font-size: 1.1rem;
+      font-weight: 900;
+      letter-spacing: 0.25em;
+      color: var(--accent-g);
+      text-shadow: 0 0 20px rgba(0,255,140,0.6), 0 0 40px rgba(0,255,140,0.2);
+      animation: logoPulse 3s ease-in-out infinite;
+    }
+
+    @keyframes logoPulse {
+      0%, 100% { text-shadow: 0 0 20px rgba(0,255,140,0.6); }
+      50%       { text-shadow: 0 0 30px rgba(0,255,140,0.9), 0 0 60px rgba(0,255,140,0.3); }
+    }
+
+    .header-subtitle {
+      font-family: var(--font-ui);
+      font-size: 0.65rem;
+      color: var(--txt-dim);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+
+    .header-right {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+      font-family: var(--font-ui);
+      font-size: 0.7rem;
+      color: var(--txt-dim);
+    }
+
+    #backend-badge {
+      color: var(--accent-b);
+      font-size: 0.65rem;
+      letter-spacing: 0.1em;
+    }
+
+    #clock {
+      font-family: var(--font-hud);
+      font-size: 0.85rem;
+      color: var(--accent-g);
+      min-width: 70px;
+    }
+
+    #voice-indicator {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--txt-dim);
+      transition: all 0.3s;
+      box-shadow: none;
+    }
+
+    #voice-indicator.active {
+      background: var(--accent-r);
+      box-shadow: 0 0 10px var(--accent-r), 0 0 20px rgba(255,51,102,0.5);
+      animation: voicePulse 0.8s ease-in-out infinite;
+    }
+
+    #voice-indicator.listening {
+      background: var(--accent-g);
+      box-shadow: 0 0 8px var(--accent-g);
+      animation: voicePulse 2s ease-in-out infinite;
+    }
+
+    @keyframes voicePulse {
+      0%, 100% { transform: scale(1); }
+      50%       { transform: scale(1.4); }
+    }
+
+    /* ── Left panel: file tree + context ──────────────────────────────── */
+    #left-panel {
+      grid-row: 2;
+      grid-column: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .panel-header {
+      font-family: var(--font-hud);
+      font-size: 0.5rem;
+      letter-spacing: 0.3em;
+      color: var(--txt-dim);
+      padding: 10px 14px 6px;
+      border-bottom: 1px solid var(--glass-bdr);
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .panel-header .badge {
+      background: var(--glass-bdr);
+      color: var(--accent-g);
+      font-size: 0.45rem;
+      padding: 2px 6px;
+      border-radius: 2px;
+    }
+
+    #context-panel {
+      flex: 0 0 auto;
+    }
+
+    #project-type {
+      font-family: var(--font-ui);
+      font-size: 0.75rem;
+      color: var(--accent-b);
+      padding: 8px 14px;
+      font-weight: 600;
+    }
+
+    #project-root {
+      font-size: 0.55rem;
+      color: var(--txt-dim);
+      padding: 0 14px 10px;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+
+    #file-tree-panel { flex: 1; }
+
+    #file-tree {
+      padding: 8px 0;
+      overflow-y: auto;
+      max-height: calc(100% - 40px);
+      font-size: 0.6rem;
+      line-height: 2;
+    }
+
+    #file-tree::-webkit-scrollbar { width: 3px; }
+    #file-tree::-webkit-scrollbar-track { background: transparent; }
+    #file-tree::-webkit-scrollbar-thumb { background: var(--glass-bdr); border-radius: 2px; }
+
+    .file-item {
+      padding: 0 14px;
+      color: var(--txt-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.2s, background 0.2s;
+      cursor: default;
+    }
+
+    .file-item:hover { color: var(--accent-g); background: rgba(0,255,140,0.04); }
+    .file-item.dir { color: var(--accent-b); }
+
+    /* ── Center panel: chat ────────────────────────────────────────────── */
+    #center-panel {
+      grid-row: 2;
+      grid-column: 2;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      scroll-behavior: smooth;
+    }
+
+    #messages::-webkit-scrollbar { width: 3px; }
+    #messages::-webkit-scrollbar-thumb { background: var(--glass-bdr); border-radius: 2px; }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      animation: msgIn 0.25s ease-out;
+    }
+
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg-user { align-items: flex-end; }
+    .msg-edith { align-items: flex-start; }
+
+    .msg-label {
+      font-family: var(--font-hud);
+      font-size: 0.42rem;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+
+    .msg-user .msg-label  { color: var(--accent-b); }
+    .msg-edith .msg-label { color: var(--accent-g); }
+
+    .msg-bubble {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg-user .msg-bubble {
+      background: rgba(0, 212, 255, 0.08);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      color: var(--txt-bright);
+      border-radius: 4px 4px 0 4px;
+    }
+
+    .msg-edith .msg-bubble {
+      background: rgba(0, 255, 140, 0.05);
+      border: 1px solid rgba(0, 255, 140, 0.15);
+      color: var(--txt);
+      border-radius: 4px 4px 4px 0;
+      box-shadow: 0 0 20px rgba(0,255,140,0.04);
+    }
+
+    .msg-edith .msg-bubble.thinking {
+      color: var(--txt-dim);
+      border-style: dashed;
+      animation: thinkPulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes thinkPulse {
+      0%, 100% { opacity: 0.6; }
+      50%       { opacity: 1; }
+    }
+
+    .msg-edith .msg-bubble.system {
+      background: rgba(255, 215, 0, 0.04);
+      border-color: rgba(255, 215, 0, 0.15);
+      color: var(--accent-y);
+    }
+
+    /* Code blocks inside messages */
+    .msg-bubble code, .msg-bubble pre {
+      background: rgba(0,0,0,0.4);
+      border: 1px solid var(--glass-bdr);
+      border-radius: 3px;
+      padding: 8px 12px;
+      display: block;
+      margin: 8px 0;
+      font-size: 0.65rem;
+      overflow-x: auto;
+      color: var(--accent-g);
+      white-space: pre;
+    }
+
+    .msg-time {
+      font-size: 0.45rem;
+      color: var(--txt-dim);
+      font-family: var(--font-hud);
+    }
+
+    /* ── Input area ────────────────────────────────────────────────────── */
+    #input-area {
+      border-top: 1px solid var(--glass-bdr);
+      padding: 10px 14px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    #input-prefix {
+      color: var(--accent-g);
+      font-size: 0.9rem;
+      flex-shrink: 0;
+    }
+
+    #user-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--txt-bright);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      caret-color: var(--accent-g);
+      letter-spacing: 0.05em;
+    }
+
+    #user-input::placeholder { color: var(--txt-dim); }
+
+    #send-btn {
+      background: rgba(0,255,140,0.08);
+      border: 1px solid var(--glass-bdr);
+      color: var(--accent-g);
+      padding: 5px 14px;
+      font-family: var(--font-hud);
+      font-size: 0.5rem;
+      letter-spacing: 0.2em;
+      cursor: pointer;
+      border-radius: 3px;
+      transition: all 0.2s;
+    }
+
+    #send-btn:hover {
+      background: rgba(0,255,140,0.15);
+      border-color: var(--accent-g);
+      box-shadow: 0 0 14px rgba(0,255,140,0.2);
+    }
+
+    /* ── Right panel: system stats ─────────────────────────────────────── */
+    #right-panel {
+      grid-row: 2;
+      grid-column: 3;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stat-block {
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-family: var(--font-hud);
+      font-size: 0.42rem;
+      letter-spacing: 0.3em;
+      color: var(--txt-dim);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .stat-value {
+      font-family: var(--font-hud);
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .stat-value.green { color: var(--accent-g); text-shadow: 0 0 14px rgba(0,255,140,0.4); }
+    .stat-value.blue  { color: var(--accent-b); text-shadow: 0 0 14px rgba(0,212,255,0.4); }
+    .stat-value.red   { color: var(--accent-r); text-shadow: 0 0 14px rgba(255,51,102,0.4); }
+
+    .stat-bar-track {
+      height: 3px;
+      background: rgba(255,255,255,0.06);
+      border-radius: 2px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+
+    .stat-bar-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.8s ease;
+    }
+
+    .stat-bar-fill.green { background: linear-gradient(90deg, var(--accent-g), rgba(0,255,140,0.5)); }
+    .stat-bar-fill.blue  { background: linear-gradient(90deg, var(--accent-b), rgba(0,212,255,0.5)); }
+    .stat-bar-fill.red   { background: linear-gradient(90deg, var(--accent-r), rgba(255,51,102,0.5)); }
+
+    /* Waveform (voice) */
+    #waveform-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #waveform-canvas {
+      flex: 1;
+      width: 100%;
+    }
+
+    /* ── Footer ────────────────────────────────────────────────────────── */
+    #footer {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      font-family: var(--font-hud);
+      font-size: 0.42rem;
+      letter-spacing: 0.25em;
+      color: var(--txt-dim);
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--glass-bdr);
+    }
+
+    #footer-status { color: var(--accent-g); }
+
+    /* ── Glitch effect on logo ─────────────────────────────────────────── */
+    @keyframes glitch {
+      0%, 90%, 100% { transform: none; filter: none; }
+      92% { transform: translate(-2px, 1px); filter: hue-rotate(40deg); }
+      94% { transform: translate(2px, -1px); filter: hue-rotate(-40deg); }
+      96% { transform: none; filter: none; }
+    }
+
+    .header-logo:hover { animation: glitch 0.5s ease infinite; cursor: default; }
+
+    /* ── Corner decorations ────────────────────────────────────────────── */
+    .corner-tl, .corner-tr, .corner-bl, .corner-br {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+    }
+    .corner-tl { top: -1px; left: -1px; border-top: 2px solid var(--accent-g); border-left: 2px solid var(--accent-g); }
+    .corner-tr { top: -1px; right: -1px; border-top: 2px solid var(--accent-g); border-right: 2px solid var(--accent-g); }
+    .corner-bl { bottom: -1px; left: -1px; border-bottom: 2px solid var(--accent-g); border-left: 2px solid var(--accent-g); }
+    .corner-br { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent-g); border-right: 2px solid var(--accent-g); }
+
+    /* ── Scrollbar global ──────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 3px; height: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(0,255,140,0.2); border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<canvas id="matrix-canvas"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<div id="app">
+
+  <!-- HEADER -->
+  <header id="header" class="glass">
+    <div>
+      <div class="header-logo">E.D.I.T.H.</div>
+      <div class="header-subtitle">Even Dead I'm The Hero &nbsp;·&nbsp; Tactical HUD v2.0</div>
+    </div>
+    <div class="header-right">
+      <span id="backend-badge">BACKEND: DETECTING...</span>
+      <span>·</span>
+      <div id="voice-indicator" class="listening" title="Mic status"></div>
+      <span>MIC</span>
+      <span>·</span>
+      <div id="clock">00:00:00</div>
+    </div>
+  </header>
+
+  <!-- LEFT PANEL -->
+  <aside id="left-panel">
+    <div id="context-panel" class="glass">
+      <div class="panel-header">
+        <span>PROJECT</span>
+        <span class="badge" id="project-type-badge">SCANNING</span>
+      </div>
+      <div id="project-type">—</div>
+      <div id="project-root">—</div>
+    </div>
+
+    <div id="file-tree-panel" class="glass" style="flex:1; position:relative;">
+      <div class="corner-tl"></div>
+      <div class="corner-tr"></div>
+      <div class="corner-bl"></div>
+      <div class="corner-br"></div>
+      <div class="panel-header">
+        <span>FILE TREE</span>
+        <span class="badge" id="file-count">0</span>
+      </div>
+      <div id="file-tree"></div>
+    </div>
+  </aside>
+
+  <!-- CENTER PANEL: CHAT -->
+  <main id="center-panel" class="glass" style="position:relative;">
+    <div class="corner-tl"></div>
+    <div class="corner-tr"></div>
+    <div class="corner-bl"></div>
+    <div class="corner-br"></div>
+    <div class="panel-header">
+      <span>COMMAND INTERFACE</span>
+      <span class="badge" id="msg-count">0 MSGS</span>
+    </div>
+
+    <div id="messages">
+      <div class="msg msg-edith">
+        <div class="msg-label">E.D.I.T.H.</div>
+        <div class="msg-bubble system">Initializing tactical HUD... Stand by.</div>
+      </div>
+    </div>
+
+    <div id="input-area">
+      <span id="input-prefix">&gt;_</span>
+      <input type="text" id="user-input" placeholder="Issue a command. Or don't. See if I care." autocomplete="off" spellcheck="false" />
+      <button id="send-btn">SEND</button>
+    </div>
+  </main>
+
+  <!-- RIGHT PANEL: STATS -->
+  <aside id="right-panel">
+    <div class="glass">
+      <div class="panel-header"><span>CPU</span></div>
+      <div class="stat-block">
+        <div class="stat-label">Utilization</div>
+        <div class="stat-value green" id="cpu-val">0%</div>
+        <div class="stat-bar-track"><div class="stat-bar-fill green" id="cpu-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="glass">
+      <div class="panel-header"><span>MEMORY</span></div>
+      <div class="stat-block">
+        <div class="stat-label">RAM Used</div>
+        <div class="stat-value blue" id="ram-val">0 GB</div>
+        <div class="stat-bar-track"><div class="stat-bar-fill blue" id="ram-bar" style="width:0%"></div></div>
+        <div class="stat-label" style="margin-top:6px;" id="ram-detail">— / —</div>
+      </div>
+    </div>
+
+    <div class="glass">
+      <div class="panel-header"><span>GPU</span></div>
+      <div class="stat-block">
+        <div class="stat-label">Load</div>
+        <div class="stat-value red" id="gpu-val">0%</div>
+        <div class="stat-bar-track"><div class="stat-bar-fill red" id="gpu-bar" style="width:0%"></div></div>
+        <div class="stat-label" style="margin-top:6px;" id="gpu-detail">TEMP: — · VRAM: —</div>
+      </div>
+    </div>
+
+    <div id="waveform-panel" class="glass">
+      <div class="panel-header"><span>VOICE WAVEFORM</span></div>
+      <canvas id="waveform-canvas"></canvas>
+    </div>
+  </aside>
+
+  <!-- FOOTER -->
+  <footer id="footer" class="glass">
+    <span id="footer-status">● SYSTEM ONLINE</span>
+    <span id="footer-info">EDITH TACTICAL HUD &nbsp;|&nbsp; ZEPHYRUS G16 &nbsp;|&nbsp; <span id="footer-time">—</span></span>
+    <span>PRESS ENTER TO FIRE</span>
+  </footer>
+
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   MATRIX RAIN
+══════════════════════════════════════════════════════════════════════ */
+(function() {
+  const canvas = document.getElementById('matrix-canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, cols, drops;
+  const CHARS = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ01EDITH><[]{}()#$%&*ABCDEF';
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cols = Math.floor(W / 14);
+    drops = Array(cols).fill(1);
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(3,5,7,0.05)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = '11px Share Tech Mono';
+
+    for (let i = 0; i < drops.length; i++) {
+      const ch = CHARS[Math.floor(Math.random() * CHARS.length)];
+      const bright = drops[i] === 1 || Math.random() > 0.97;
+      ctx.fillStyle = bright ? '#ffffff' : (Math.random() > 0.5 ? '#00ff8c' : '#004422');
+      ctx.fillText(ch, i * 14, drops[i] * 14);
+      if (drops[i] * 14 > H && Math.random() > 0.975) drops[i] = 0;
+      drops[i]++;
+    }
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  setInterval(draw, 45);
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   CLOCK
+══════════════════════════════════════════════════════════════════════ */
+function updateClock() {
+  const now = new Date();
+  const t = [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(n => String(n).padStart(2,'0')).join(':');
+  document.getElementById('clock').textContent = t;
+  document.getElementById('footer-time').textContent = now.toLocaleDateString();
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   WAVEFORM
+══════════════════════════════════════════════════════════════════════ */
+(function() {
+  const canvas = document.getElementById('waveform-canvas');
+  const ctx = canvas.getContext('2d');
+  let phase = 0;
+  let amplitude = 0;
+  let targetAmp = 5;
+
+  function resize() {
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+  }
+
+  function draw() {
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+    amplitude += (targetAmp - amplitude) * 0.1;
+
+    ctx.strokeStyle = 'rgba(0,255,140,0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.shadowBlur = 6;
+    ctx.shadowColor = '#00ff8c';
+    ctx.beginPath();
+
+    for (let x = 0; x <= W; x++) {
+      const t = x / W;
+      const y = H/2
+        + Math.sin(t * Math.PI * 6 + phase) * amplitude
+        + Math.sin(t * Math.PI * 12 + phase * 1.3) * (amplitude * 0.3)
+        + Math.sin(t * Math.PI * 3 + phase * 0.7) * (amplitude * 0.5);
+      x === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+    phase += 0.06;
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener('resize', resize);
+  setTimeout(() => { resize(); draw(); }, 100);
+
+  // Expose amplitude control for voice indicator
+  window.setWaveAmplitude = (a) => { targetAmp = a; };
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SOCKET.IO + CHAT
+══════════════════════════════════════════════════════════════════════ */
+const socket = io();
+const messages = document.getElementById('messages');
+const input    = document.getElementById('user-input');
+const sendBtn  = document.getElementById('send-btn');
+let msgCount = 0;
+let thinkingEl = null;
+
+function appendMessage(text, role, type='response', timestamp='') {
+  // Remove thinking bubble if present
+  if (thinkingEl && role === 'edith') {
+    thinkingEl.remove();
+    thinkingEl = null;
+  }
+
+  const wrapper = document.createElement('div');
+  wrapper.className = `msg msg-${role}`;
+
+  const label = document.createElement('div');
+  label.className = 'msg-label';
+  label.textContent = role === 'user' ? 'YOU' : 'E.D.I.T.H.';
+
+  const bubble = document.createElement('div');
+  bubble.className = `msg-bubble${type === 'system' ? ' system' : ''}${type === 'thinking' ? ' thinking' : ''}`;
+
+  // Render code blocks
+  const formatted = text.replace(/```(\w+)?\n?([\s\S]*?)```/g,
+    (_, lang, code) => `<pre><code>${escHtml(code.trim())}</code></pre>`
+  ).replace(/`([^`]+)`/g, '<code>$1</code>');
+  bubble.innerHTML = formatted;
+
+  const timeEl = document.createElement('div');
+  timeEl.className = 'msg-time';
+  timeEl.textContent = timestamp || new Date().toLocaleTimeString();
+
+  wrapper.appendChild(label);
+  wrapper.appendChild(bubble);
+  wrapper.appendChild(timeEl);
+  messages.appendChild(wrapper);
+  messages.scrollTop = messages.scrollHeight;
+
+  msgCount++;
+  document.getElementById('msg-count').textContent = `${msgCount} MSGS`;
+
+  return wrapper;
+}
+
+function showThinking(text) {
+  thinkingEl = appendMessage(text, 'edith', 'thinking');
+  window.setWaveAmplitude?.(20);
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function sendMessage() {
+  const text = input.value.trim();
+  if (!text) return;
+  appendMessage(text, 'user');
+  input.value = '';
+  socket.emit('user_message', { text });
+}
+
+sendBtn.addEventListener('click', sendMessage);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+
+socket.on('edith_message', (data) => {
+  appendMessage(data.text, 'edith', data.type || 'response', data.timestamp);
+  window.setWaveAmplitude?.(5);
+});
+
+socket.on('edith_thinking', (data) => {
+  showThinking(data.text);
+});
+
+socket.on('context_update', (data) => {
+  document.getElementById('project-type').textContent = data.project_type || '—';
+  document.getElementById('project-type-badge').textContent = data.project_type || '?';
+  document.getElementById('project-root').textContent = data.root || '—';
+
+  const tree = document.getElementById('file-tree');
+  tree.innerHTML = '';
+  (data.files || []).forEach(f => {
+    const el = document.createElement('div');
+    el.className = 'file-item' + (f.includes('📁') ? ' dir' : '');
+    el.textContent = f;
+    tree.appendChild(el);
+  });
+  document.getElementById('file-count').textContent = (data.files || []).length;
+});
+
+socket.on('stats_update', (data) => {
+  // CPU
+  const cpu = data.cpu_percent;
+  document.getElementById('cpu-val').textContent = `${cpu}%`;
+  document.getElementById('cpu-bar').style.width = `${cpu}%`;
+
+  // RAM
+  const ram = data.ram_percent;
+  document.getElementById('ram-val').textContent = `${data.ram_used_gb} GB`;
+  document.getElementById('ram-bar').style.width = `${ram}%`;
+  document.getElementById('ram-detail').textContent = `${data.ram_used_gb} / ${data.ram_total_gb} GB`;
+
+  // GPU
+  const gpu = data.gpu;
+  if (gpu && gpu.mem_total > 0) {
+    document.getElementById('gpu-val').textContent = `${gpu.util}%`;
+    document.getElementById('gpu-bar').style.width = `${gpu.util}%`;
+    document.getElementById('gpu-detail').textContent =
+      `TEMP: ${gpu.temp}°C · VRAM: ${Math.round(gpu.mem_used/1024*10)/10}GB`;
+  }
+});
+
+/* ── Fetch backend info ──────────────────────────────────────────────── */
+fetch('/api/backend')
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('backend-badge').textContent = `BACKEND: ${d.backend.toUpperCase()}`;
+  }).catch(() => {});
+
+/* ── Voice indicator animation during voice ─────────────────────────── */
+// This gets updated from the terminal voice engine via socket
+socket.on('voice_active', () => {
+  document.getElementById('voice-indicator').className = 'active';
+  window.setWaveAmplitude?.(35);
+});
+socket.on('voice_idle', () => {
+  document.getElementById('voice-indicator').className = 'listening';
+  window.setWaveAmplitude?.(5);
+});
+</script>
+</body>
+</html>
